@@ -5,7 +5,7 @@ Project-specific working rules for AI agents. Read this before changing code.
 This file complements `CLAUDE.md` (Laravel Boost baseline). If guidance conflicts,
 prefer this file for project architecture and boundaries.
 
-Last verified against the repository: 2026-11-18.
+Last verified against the repository: 2026-11-30.
 
 ## 1. Project Snapshot
 
@@ -13,9 +13,8 @@ Yatim Mandiri Inovasi Pemberdayaan is a company profile and CMS with a monitorin
 
 - Public site: home, about, categories, programs, products, articles,
   partnerships, contact.
-- Admin CMS: company content, users, roles, permissions, regions, activity logs,
-  site settings, branches (cabang), facilitator groups, monev reports review, cash transactions, and external news.
-- Fasilitator Portal: dedicated portal for facilitators to manage visit reports (laporan monitoring & evaluasi), kas pencatatan, and group beneficiaries (PM - Penerima Manfaat).
+- Admin CMS & Monev: company content, users, roles, permissions, regions, activity logs,
+  site settings, facilitators, groups, beneficiaries, activity reports, cash transactions, financial/activity reports (ledger, cash, activities), and external news.
 - Authentication: Laravel Fortify plus Socialite OAuth.
 - Primary language for UI copy: Indonesian. Code and identifiers: English.
 
@@ -40,8 +39,7 @@ Package manager: `yarn` for frontend dependencies. Use `composer` for PHP.
 Routes are split by area and loaded from `routes/web.php`:
 
 - `routes/welcome.php` - public site (`home.*`).
-- `routes/admin.php` - admin CMS (`admin.*`).
-- `routes/fasilitator.php` - facilitator portal (`fasilitator.*`).
+- `routes/admin.php` - admin CMS & Monev (`admin.*`).
 - `routes/settings.php` - profile, security, appearance.
 - `routes/auth.php` - Socialite OAuth only. Fortify owns login/register/reset/2FA.
 - `routes/breadcrumbs.php` - breadcrumb registry.
@@ -52,12 +50,6 @@ Admin routes use:
 Route::prefix('admin')->as('admin.')->middleware(['auth', 'verified', 'auth.admin'])
 ```
 
-Fasilitator routes use:
-
-```php
-Route::prefix('fasilitator')->as('fasilitator.')->middleware(['auth', 'verified', 'role:Fasilitator'])
-```
-
 Public pages use the `home.` name prefix and are rendered by
 `App\Http\Controllers\Home\MainController`.
 
@@ -65,7 +57,7 @@ Public pages use the `home.` name prefix and are rendered by
 
 ```text
 Route
-  -> middleware (web, HandleInertiaRequests, auth, verified, auth.admin / role:Fasilitator)
+  -> middleware (web, HandleInertiaRequests, auth, verified, auth.admin)
   -> Controller
        -> FormRequest validation
        -> Policy / Spatie permission check
@@ -76,7 +68,7 @@ Route
   -> React page in resources/js/pages
 ```
 
-Admin and Facilitator list pages do not receive table rows as Inertia props. They fetch rows from
+Admin list pages do not receive table rows as Inertia props. They fetch rows from
 a sibling `.../data` endpoint via the shared DataTable provider.
 
 ## 5. Directory Ownership
@@ -84,11 +76,10 @@ a sibling `.../data` endpoint via the shared DataTable provider.
 | Path | Responsibility |
 | --- | --- |
 | `routes/*.php` | Route registration, middleware, names |
-| `app/Http/Controllers/Admin/Company` | Company content CRUD & visit report review |
+| `app/Http/Controllers/Admin/Company` | Company content CRUD |
 | `app/Http/Controllers/Admin/Core` | Users, roles, permissions, regions |
 | `app/Http/Controllers/Admin/Settings` | Site settings, logs, backup |
-| `app/Http/Controllers/Admin` | Branches, Groups, Cash Transactions, Dashboard, News, Video |
-| `app/Http/Controllers/Fasilitator` | Facilitator portal: Visit Reports, Cash Transactions, Groups |
+| `app/Http/Controllers/Admin` | Fasilitators, Groups, Beneficiaries, Activity Reports, Cash Transactions, Reports, Dashboard, News, Video |
 | `app/Http/Controllers/Home` | Public pages |
 | `app/Http/Requests` | Store/Update validation classes |
 | `app/Models/Company`, `app/Models/Core` | Eloquent models |
@@ -96,13 +87,13 @@ a sibling `.../data` endpoint via the shared DataTable provider.
 | `app/Concerns/Traits` | `UploadFiles`, `LogActivity` |
 | `app/Services` | Non-controller application logic |
 | `app/Settings` | `spatie/laravel-settings` classes |
+| `config/menu.php` | Backend-driven sidebar navigation menu definition |
 | `resources/js/pages/admin` | Admin Inertia pages |
-| `resources/js/pages/fasilitator` | Facilitator Inertia pages |
 | `resources/js/pages/home` | Public Inertia pages |
-| `resources/js/components/forms` | Reusable form components (under `admin/` and `fasilitator/`) |
-| `resources/js/components/partials` | Shared UI, Camera Capture, and DataTable parts |
+| `resources/js/components/forms` | Reusable form components (under `admin/`) |
+| `resources/js/components/partials` | Shared UI and DataTable parts |
 | `resources/js/components/ui` | shadcn components |
-| `resources/js/data/menus.tsx` | Admin & Facilitator sidebar definition |
+| `resources/js/data/menus.tsx` | Admin sidebar menu helpers/definitions |
 | `resources/js/routes`, `resources/js/actions`, `resources/js/wayfinder` | Generated by Wayfinder. Do not edit manually. |
 
 ## 6. Backend Conventions
@@ -123,7 +114,7 @@ a sibling `.../data` endpoint via the shared DataTable provider.
 
 - Always call `$this->authorize(...)` before reading or mutating data.
 - Keep controllers thin: validate, authorize, query, render, redirect.
-- Use `Inertia::render('admin/...', $data)` or `Inertia::render('fasilitator/...', $data)` for pages.
+- Use `Inertia::render('admin/...', $data)` for admin pages.
 - Use `response()->json()` only for DataTable/API endpoints.
 - Use `logSuccess()` / `logError()` from `LogActivity` for mutations.
 - Use `uploadFile()` / `deleteFile()` / `replaceFile()` from `UploadFiles`.
@@ -163,22 +154,22 @@ $direction = $orderDirection === 'asc' ? 'asc' : 'desc';
 ### Services and Settings
 
 - Put multi-step or non-HTTP logic in `app/Services`.
-- Use `DashboardService` for role-based dashboard view selection (`Administrators`, `Fasilitator`, default `Users`).
+- Use `DashboardService` for role-based dashboard view selection (`Administrators` vs default `user`).
 - Use `SiteSettings` for site-wide configuration. Do not hardcode site identity.
 - Settings are shared through `HandleInertiaRequests` and `AppServiceProvider`.
 
 ## 7. Frontend Conventions
 
 - Import backend routes from `@/routes/...` or actions from `@/actions/...`.
-- Never hardcode admin or facilitator URLs in new code.
+- Never hardcode admin URLs in new code.
 - Pages follow `list.tsx`, `create.tsx`, `edit.tsx`, `show.tsx`.
-- Form components live in `resources/js/components/forms/admin/<module>` or `resources/js/components/forms/fasilitator/<module>`.
+- Form components live in `resources/js/components/forms/admin/`.
 - Reuse existing partials: `input-component`, `select-component`,
   `textarea-component`, `editor-component`, `datePicker-component`,
-  `button-component`, `camera-capture-component`, and other files in `components/partials`.
+  `button-component`, and other files in `components/partials`.
 - Use `useForm` from Inertia. For edit forms, use `transform()` to send
   `_method: 'put'`. Use `forceFormData: true` when uploading files.
-- Use `DataTableProvider` and `DataTableComponent` for admin and facilitator lists. Do not build
+- Use `DataTableProvider` and `DataTableComponent` for admin lists. Do not build
   a separate table implementation.
 - Use `router.put(route.status(id).url, {}, {...})` for status/recommended
   toggles and refresh the DataTable on success.
@@ -187,7 +178,7 @@ $direction = $orderDirection === 'asc' ? 'asc' : 'desc';
   - `home/*` -> `HomeLayout`
   - `auth/*` -> `AuthLayout`
   - `settings/*` -> `AppLayout` + `SettingsLayout`
-  - default admin & fasilitator -> `AppLayout`
+  - default admin -> `AppLayout`
 - Use `getStorageUrl()` or `/storage/...` for uploaded files.
 - Use Sonner toasts for flash feedback.
 - Keep TypeScript strict. Avoid adding new `any` unless the surrounding file
@@ -206,14 +197,14 @@ Follow this order. Do not skip permission, routing, or verification steps.
 6. Create `StoreXRequest` and `UpdateXRequest`.
 7. Create the controller with `index`, `create`, `store`, `show`, `edit`,
    `update`, `destroy`, and `getData`.
-8. Register routes in `routes/admin.php` or `routes/fasilitator.php`. Put `/data` and custom PUT routes before
+8. Register routes in `routes/admin.php`. Put `/data` and custom PUT routes before
    `Route::resource()`.
 9. Add breadcrumbs under `routes/breadcrumbs/` and ensure the file is
-   required from `routes/breadcrumbs.php` (or loaded via `admin-breadcrumbs.php` / `fasilitator-breadcrumbs.php`).
+   required from `routes/breadcrumbs.php` (or loaded via `admin-breadcrumbs.php`).
 10. Regenerate Wayfinder: `php artisan wayfinder:generate --with-form`.
-11. Add pages under `resources/js/pages/admin/<module>/` or `resources/js/pages/fasilitator/<module>/`.
-12. Add the form component under `resources/js/components/forms/admin/<module>/` or `resources/js/components/forms/fasilitator/<module>/`.
-13. Add the menu item and permission to `resources/js/data/menus.tsx`.
+11. Add pages under `resources/js/pages/admin/<module>/`.
+12. Add the form component under `resources/js/components/forms/admin/`.
+13. Add the menu item and permission to `config/menu.php` (and `resources/js/data/menus.tsx` if needed).
 14. Write or update Pest tests.
 15. Run Pint, tests, lint, typecheck, and build.
 
@@ -221,10 +212,10 @@ Follow this order. Do not skip permission, routing, or verification steps.
 
 Roles:
 
-- `Administrators` - full platform access (Admin CMS & Monev review).
+- `Administrators` - full platform access (Admin CMS & Monev).
 - `Editors` - company content access.
-- `Fasilitator` - access to facilitator portal (`/fasilitator/*`: Monev reports, cash transactions, beneficiary PMs); blocked from `/admin` by `AdminMiddleware`.
-- `Users` - public account role; blocked from admin and facilitator portals.
+- `Fasilitator` - access to Monev modules under `/admin/*` (scoped by user/fasilitator session where applicable).
+- `Users` - public account role; blocked from `/admin/*` by `AdminMiddleware`.
 
 Permission naming convention:
 
@@ -245,10 +236,10 @@ Authorization rules:
 - Ability names passed to `authorize()` must match permission names.
 - Spatie registers a `Gate::before` that checks the ability as a permission.
   Do not remove or weaken this behavior.
-- `AdminMiddleware` rejects `Users` and `Fasilitator` roles from accessing `/admin/*`. It is not a substitute for policy checks.
+- `AdminMiddleware` rejects `Users` role from accessing `/admin/*`. It is not a substitute for policy checks.
 - New permissions must be added to the seeder and assigned to roles. Otherwise
   the UI and endpoints will return 403.
-- Sidebar visibility is filtered by both `roles` and `permission` fields in `resources/js/data/menus.tsx`.
+- Sidebar visibility is filtered by both `roles` and `permission` fields in `config/menu.php` / `resources/js/data/menus.tsx`.
 
 ## 10. Files, Logging, and Data
 
@@ -281,14 +272,14 @@ Company & Content
   Category 1-N Testimonial
   Review, Mitra (standalone)
 
-Monev, Cabang & Kas
-  Branch 1-N Group
-  User (Fasilitator) 1-1 Group
-  Group 1-N GroupPm (Penerima Manfaat)
-  Group 1-N VisitReport
+Monev & Pemberdayaan
+  User 1-1 Fasilitator
+  Fasilitator 1-N Group
+  Group 1-N Beneficiary
+  Group 1-N ActivityReport
   Group 1-N CashTransaction
-  User (Fasilitator) 1-N VisitReport
-  User (Fasilitator) 1-N CashTransaction
+  Fasilitator 1-N ActivityReport
+  Fasilitator 1-N CashTransaction
 ```
 
 External news is fetched through `NewsApiService`; it is not a local table.
